@@ -89,10 +89,10 @@ async fn tfhe_worker_cycle(
 
     #[cfg(feature = "bench")]
     populate_cache_with_tenant_keys(vec![1i32], &pool, &tenant_key_cache).await?;
-    let mut immedially_poll_more_work = false;
+    let mut immediately_poll_more_work = false;
     loop {
         // only if previous iteration had no work done do the wait
-        if !immedially_poll_more_work {
+        if !immediately_poll_more_work {
             tokio::select! {
                 _ = listener.try_recv() => {
                     WORK_ITEMS_NOTIFICATIONS_COUNTER.inc();
@@ -104,7 +104,7 @@ async fn tfhe_worker_cycle(
                 },
             };
         }
-        immedially_poll_more_work = false;
+        immediately_poll_more_work = false;
         #[cfg(feature = "bench")]
         let now = std::time::SystemTime::now();
         let loop_span = tracer.start("worker_iteration");
@@ -124,7 +124,7 @@ async fn tfhe_worker_cycle(
         } else {
             // We've fetched work, so we'll poll again without waiting
             // for a notification after this cycle.
-            immedially_poll_more_work = true;
+            immediately_poll_more_work = true;
         }
         query_tenants_and_keys(
             &transactions,
@@ -210,16 +210,18 @@ async fn query_ciphertexts<'a>(
 ) -> Result<HashMap<Vec<u8>, (i16, Vec<u8>)>, Box<dyn std::error::Error + Send + Sync>> {
     let mut s = tracer.start_with_context("query_ciphertext_batch", loop_ctx);
     s.set_attribute(KeyValue::new("cts_to_query", cts_to_query.len() as i64));
-    // TODO: select all the ciphertexts where they're contained in the tuples
+    let ct_version = current_ciphertext_version();
     let ciphertexts_rows = query!(
         "
                 SELECT tenant_id, handle, ciphertext, ciphertext_type
                 FROM ciphertexts
                 WHERE tenant_id = $1
                 AND handle = ANY($2::BYTEA[])
+                AND ciphertext_version = $3
             ",
         &tenant_id,
-        &cts_to_query
+        &cts_to_query,
+        &ct_version
     )
     .fetch_all(trx.as_mut())
     .await

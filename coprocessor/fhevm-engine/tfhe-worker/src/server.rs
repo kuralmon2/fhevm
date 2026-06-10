@@ -98,6 +98,33 @@ pub async fn run_server(
     }
 }
 
+pub async fn run_server_with_cancellation(
+    args: crate::daemon_cli::Args,
+    cancel_token: tokio_util::sync::CancellationToken,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    loop {
+        tokio::select! {
+            result = run_server_iteration(args.clone()) => {
+                if let Err(e) = result {
+                    error!(target: "grpc_server", { error = e }, "Error running server, retrying shortly");
+                }
+            }
+            _ = cancel_token.cancelled() => {
+                info!(target: "grpc_server", "Graceful shutdown requested, stopping gRPC server");
+                return Ok(());
+            }
+        }
+
+        tokio::select! {
+            _ = tokio::time::sleep(tokio::time::Duration::from_millis(5000)) => {}
+            _ = cancel_token.cancelled() => {
+                info!(target: "grpc_server", "Graceful shutdown requested during retry delay");
+                return Ok(());
+            }
+        }
+    }
+}
+
 pub async fn run_server_iteration(
     args: crate::daemon_cli::Args,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -837,15 +864,18 @@ impl CoprocessorService {
 
         let mut span = tracer.child_span("query_ciphertexts");
         span.set_attribute(KeyValue::new("count", cts.len() as i64));
+        let ct_version = current_ciphertext_version();
         let db_cts = query!(
             "
                 SELECT handle, ciphertext_type, ciphertext_version, ciphertext
                 FROM ciphertexts
                 WHERE tenant_id = $1
                 AND handle = ANY($2::BYTEA[])
+                AND ciphertext_version = $3
             ",
             tenant_id,
-            &cts
+            &cts,
+            ct_version
         )
         .fetch_all(&self.pool)
         .await

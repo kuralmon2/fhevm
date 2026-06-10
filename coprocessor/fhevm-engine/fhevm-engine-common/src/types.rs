@@ -188,7 +188,7 @@ impl std::fmt::Display for FhevmError {
                 fhe_operation,
                 fhe_operation_name,
             } => {
-                write!(f, "zero on the right side of scalar division, lhs handle: {lhs_handle}, rhs value: {rhs_value}, fhe operation: {fhe_operation} fhe operation name:{fhe_operation_name}")
+                write!(f, "fhe operation does not support ebytes as input, lhs handle: {lhs_handle}, rhs handle: {rhs_value}, fhe operation: {fhe_operation} fhe operation name:{fhe_operation_name}")
             }
             Self::UnexpectedOperandCountForFheOperation {
                 fhe_operation,

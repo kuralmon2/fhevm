@@ -76,7 +76,11 @@ pub async fn async_main(
     let mut set = JoinSet::new();
     if args.run_server {
         info!(target: "async_main", "Initializing api server");
-        set.spawn(server::run_server(args.clone()));
+        let server_cancel = cancel_token.child_token();
+        set.spawn(server::run_server_with_cancellation(
+            args.clone(),
+            server_cancel,
+        ));
     }
 
     if args.run_bg_worker {
